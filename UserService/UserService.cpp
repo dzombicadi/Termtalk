@@ -48,15 +48,17 @@ bool UserService::userExists(const std::string& username) const {
 }
 
 int UserService::createGroup(const std::string& group_name, const int& creator_user_id) const {
-    if (!db_manager.isConnected()) return false;
+    if (!db_manager.isConnected()) return 0;
 
-    if (db_manager.createGroup(group_name, creator_user_id)) {
+    const int group_id = db_manager.createGroup(group_name, creator_user_id);
+
+    if (group_id != 0) {
         std::cout << "Group with name " + group_name + " created." << std::endl;
-        return true;
     } else {
-        std::cout << "Group with name " + group_name + "is not created." << std::endl;
-        return false;
+        std::cout << "Group with name " + group_name + " is not created." << std::endl;
     }
+
+    return group_id;
 }
 
 bool UserService::addUsersAsContacts(const std::string& username_from, const std::string& username_to) {

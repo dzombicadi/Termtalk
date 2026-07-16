@@ -2,18 +2,16 @@
 
 #include <iostream>
 #include <cstring>
-#include <unistd.h>
-#include <arpa/inet.h>
-#include <errno.h>
+#include <thread>
 #include "Network.hpp"
 
-NetworkManager::NetworkManager() : socket_fd(-1), running(false) {}
+NetworkManager::NetworkManager() : socket_fd(INVALID_SOCKET_FD), running(false) {}
 
 NetworkManager::~NetworkManager() {
-    if (socket_fd != 0) closeConnection(socket_fd);
+    if (socket_valid(socket_fd)) closeConnection(socket_fd);
 }
 
-int NetworkManager::getSocketFd() const noexcept {
+socket_t NetworkManager::getSocketFd() const noexcept {
     return socket_fd;
 }
 
@@ -29,43 +27,50 @@ void NetworkManager::setSocketInfo(const sockaddr_in &info) noexcept {
     sock_info = info;
 }
 
-int NetworkManager::closeConnection(int fd) noexcept {
-    if (close(fd) == -1) {
-        std::cerr << print_error(errno) << std::endl;
+int NetworkManager::closeConnection(socket_t fd) noexcept {
+    if (close_socket(fd) == -1) {
+        std::cerr << print_error(last_socket_error()) << std::endl;
         return -1;
     }
     return 0;
 }
 
 int NetworkManager::makeSocket(int domain, int type, int protocol) {
+    // WSAStartup on Windows, no-op on POSIX; runs once per process
+    static const bool sockets_ready = init_sockets();
+    if (!sockets_ready) {
+        std::cerr << "Socket layer initialization failed" << std::endl;
+        return -1;
+    }
+
     socket_fd = socket(domain, type, protocol);
-    if (socket_fd == -1) {
-        std::cerr << print_error(errno) << std::endl;
+    if (!socket_valid(socket_fd)) {
+        std::cerr << print_error(last_socket_error()) << std::endl;
         return -1;
     }
 
     int opt = 1;
-    if (setsockopt(socket_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)) == -1) {
-        std::cerr << print_error(errno) << std::endl;
+    if (setsockopt(socket_fd, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&opt), sizeof(opt)) == -1) {
+        std::cerr << print_error(last_socket_error()) << std::endl;
         return -1;
     }
 
-    return socket_fd;
+    return 0;
 }
 
-bool NetworkManager::sendMessage(int fd, const std::string &message) {
+bool NetworkManager::sendMessage(socket_t fd, const std::string &message) {
     uint32_t len = htonl(message.size());
 
-    if (send(fd, &len, sizeof(len), 0) != sizeof(len)) {
-        std::cerr << print_error(errno) << std::endl;
+    if (sock_send(fd, &len, sizeof(len), 0) != static_cast<int>(sizeof(len))) {
+        std::cerr << print_error(last_socket_error()) << std::endl;
         return false;
     }
 
     size_t all = 0;
     while (all < message.size()) {
-        ssize_t sent = send(fd, message.data() + all, message.size() - all, 0);
+        int sent = sock_send(fd, message.data() + all, message.size() - all, 0);
         if (sent < 1) {
-            std::cerr << print_error(errno) << std::endl;
+            std::cerr << print_error(last_socket_error()) << std::endl;
             return false;
         }
         all += sent;
@@ -74,10 +79,10 @@ bool NetworkManager::sendMessage(int fd, const std::string &message) {
     return true;
 }
 
-bool NetworkManager::receiveMessage(int fd, std::string &message)
+bool NetworkManager::receiveMessage(socket_t fd, std::string &message)
 {
     uint32_t msg_len = 0;
-    if (recv(fd, &msg_len, sizeof(msg_len), MSG_WAITALL) <= 0) {
+    if (sock_recv(fd, &msg_len, sizeof(msg_len), MSG_WAITALL) <= 0) {
         return false;
     }
 
@@ -87,7 +92,7 @@ bool NetworkManager::receiveMessage(int fd, std::string &message)
     }
 
     message.resize(len);
-    if (recv(fd, message.data(), len, MSG_WAITALL) <= 0) {
+    if (sock_recv(fd, message.data(), len, MSG_WAITALL) <= 0) {
         return false;
     }
 
@@ -105,10 +110,15 @@ int ServerNetworkManager::bindToSocket(const std::string &address, unsigned int 
     server.sin_family = AF_INET;
     server.sin_port = htons(port);
 
-    server.sin_addr.s_addr = address.empty() || address == "0.0.0.0" ? INADDR_ANY : inet_addr(address.c_str());
+    if (address.empty() || address == "0.0.0.0") {
+        server.sin_addr.s_addr = INADDR_ANY;
+    } else if (inet_pton(AF_INET, address.c_str(), &server.sin_addr) <= 0) {
+        std::cerr << "Invalid bind address: " << address << std::endl;
+        return -1;
+    }
 
     if (bind(getSocketFd(), (sockaddr *)&server, sizeof(server)) == -1) {
-        std::cerr << print_error(errno) << std::endl;
+        std::cerr << print_error(last_socket_error()) << std::endl;
         return -1;
     }
 
@@ -119,7 +129,7 @@ int ServerNetworkManager::bindToSocket(const std::string &address, unsigned int 
 int ServerNetworkManager::listenToClient(int num_of_clients)
 {
     if (listen(getSocketFd(), num_of_clients) == -1) {
-        std::cerr << print_error(errno) << std::endl;
+        std::cerr << print_error(last_socket_error()) << std::endl;
         return -1;
     }
 
@@ -127,15 +137,16 @@ int ServerNetworkManager::listenToClient(int num_of_clients)
     return 0;
 }
 
-int ServerNetworkManager::acceptClient(sockaddr_in &client_addr)
+socket_t ServerNetworkManager::acceptClient(sockaddr_in &client_addr)
 {
     socklen_t len = sizeof(client_addr);
     return accept(getSocketFd(), (sockaddr *)&client_addr, &len);
 }
 
-int ServerNetworkManager::createClientThread(int fd, std::function<void(int)> handler)
+int ServerNetworkManager::createClientThread(socket_t fd, std::function<void(socket_t)> handler)
 {
-    threads.emplace_back(handler, fd);
+    // detached: the thread exits when its client disconnects, nothing has to join it
+    std::thread(handler, fd).detach();
     return 0;
 }
 
@@ -150,7 +161,7 @@ int ClientNetworkManager::connectToServer(const std::string &server_address, uns
     }
 
     if (connect(getSocketFd(), (sockaddr *)&server, sizeof(server)) == -1) {
-        std::cerr << print_error(errno) << std::endl;
+        std::cerr << print_error(last_socket_error()) << std::endl;
         return -1;
     }
 

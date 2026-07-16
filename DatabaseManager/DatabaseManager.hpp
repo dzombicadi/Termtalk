@@ -2,7 +2,8 @@
 
 #include <string>
 #include <vector>
-#include <Network.hpp>
+#include <mutex>
+#include <mysqlx/xdevapi.h>
 
 class DatabaseManager {
 public:
@@ -19,6 +20,10 @@ public:
 private:
     mysqlx::Session* sess;
     std::string schema_name;
+
+    // one session shared by all client threads -> serialize access
+    // (recursive: addContactFriends calls areContactFriends while holding the lock)
+    mutable std::recursive_mutex db_mutex;
 
 public:
     explicit DatabaseManager(const std::string& db_url, const std::string& schema = "baza_Adi");

@@ -1,14 +1,13 @@
 #pragma once
 
 #include <string>
-#include <vector>
-#include <thread>
 #include <functional>
-#include <netinet/in.h>
+#include "Network.hpp"
 
-class NetworkManager {
+class NetworkManager
+{
 private:
-    int socket_fd;
+    socket_t socket_fd;
     sockaddr_in sock_info;
     bool running;
 
@@ -16,36 +15,33 @@ public:
     NetworkManager();
     virtual ~NetworkManager();
 
-    int getSocketFd() const noexcept;
+    socket_t getSocketFd() const noexcept;
     bool getRunning() const noexcept;
 
-    int closeConnection(int fd) noexcept;
+    int closeConnection(socket_t fd) noexcept;
     int makeSocket(int domain, int type, int protocol);
 
-    bool sendMessage(int fd, const std::string& message);
-    bool receiveMessage(int fd, std::string& message);
+    bool sendMessage(socket_t fd, const std::string &message);
+    bool receiveMessage(socket_t fd, std::string &message);
 
 protected:
     void setRunning(const bool run) noexcept;
-    void setSocketInfo(const sockaddr_in& info) noexcept;
+    void setSocketInfo(const sockaddr_in &info) noexcept;
 };
 
-
-class ServerNetworkManager : public NetworkManager {
-private:
-    std::vector<std::thread> threads;
-
+class ServerNetworkManager : public NetworkManager
+{
 public:
     ~ServerNetworkManager();
 
-    int bindToSocket(const std::string& address, unsigned int port);
+    int bindToSocket(const std::string &address, unsigned int port);
     int listenToClient(int num_of_clients);
-    int acceptClient(sockaddr_in& client_addr);
-    int createClientThread(int fd, std::function<void(int)> handler);
+    socket_t acceptClient(sockaddr_in &client_addr);
+    int createClientThread(socket_t fd, std::function<void(socket_t)> handler);
 };
 
-
-class ClientNetworkManager : public NetworkManager {
+class ClientNetworkManager : public NetworkManager
+{
 public:
-    int connectToServer(const std::string& server_address, unsigned int port);
+    int connectToServer(const std::string &server_address, unsigned int port);
 };

@@ -5,9 +5,17 @@
 #include "MessageService/MessageService.hpp"
 #include "DatabaseManager/DatabaseManager.hpp"
 #include <nlohmann/json.hpp>
+#include <iostream>
 
 RequestHandler::RequestHandler(ServerNetworkManager& network_manag, UserService& usr_srv, MessageService& msg_srv, DatabaseManager& db_man)
     : network_manager(network_manag), usr_service(usr_srv), msg_service(msg_srv), db_manager(db_man) {}
+
+// Returns the username for this connection, or "" if not logged in (thread-safe)
+std::string RequestHandler::getLoggedUser(int client_fd) {
+    std::lock_guard<std::mutex> lock(users_mutex);
+    auto it = logged_users.find(client_fd);
+    return it == logged_users.end() ? std::string{} : it->second;
+}
 
 // https://json.nlohmann.me/api/basic_json/dump/
 void RequestHandler::sendResponse(int client_fd, const nlohmann::json& response) {
@@ -65,20 +73,23 @@ void RequestHandler::handleGroupMessage(int client_fd, const nlohmann::json& req
         return;
     }
 
-    auto it = logged_users.find(client_fd);
-    if (it == logged_users.end()) {
+    std::string from_username = getLoggedUser(client_fd);
+    if (from_username.empty()) {
         sendError(client_fd, "You must login first");
         return;
     }
 
-
     const int group_id = request["group_id"];
-    std::string from_username = it->second;
-    std::string group_name = db_manager.getGroupNameById(group_id);
     std::string content = request["content"];
 
-    std::cout << "Message sent to " << group_name << std::endl;
-    bool success = msg_service.sendGroupMessage(from_username, group_name, content);
+    const int user_id = db_manager.getUserId(from_username);
+    if (!db_manager.isUserInGroup(group_id, user_id)) {
+        sendError(client_fd, "You are not in this group");
+        return;
+    }
+
+    std::cout << "Message sent to group " << group_id << std::endl;
+    bool success = msg_service.sendGroupMessage(from_username, group_id, content);
         
     nlohmann::json response;
     response["type"] = "group_message";
@@ -99,15 +110,14 @@ void RequestHandler::handleOpenGroupChat(int client_fd, const nlohmann::json& re
         return;
     }
 
-    auto it = logged_users.find(client_fd);
-    if (it == logged_users.end()) {
-        std::string err = "You must login first";
-        sendError(client_fd, err);
+    std::string username = getLoggedUser(client_fd);
+    if (username.empty()) {
+        sendError(client_fd, "You must login first");
         return;
     }
 
     std::string group_name = request["group"];
-    int user_id = db_manager.getUserId(it->second);
+    int user_id = db_manager.getUserId(username);
 
     int group_id = db_manager.getGroupId(group_name);
     if (group_id == 0) {
@@ -147,22 +157,23 @@ void RequestHandler::handleCreateGroup(int client_fd, const nlohmann::json& requ
 
     std::cout << "[Making group name] Attempting to make group: " << group_name << std::endl;
 
-    auto it = logged_users.find(client_fd);
-    if (it == logged_users.end()) {
+    std::string creator_username = getLoggedUser(client_fd);
+    if (creator_username.empty()) {
         sendError(client_fd, "You must login first");
         return;
     }
 
-    std::string creator_username = it->second;
     const int creator_user_id = db_manager.getUserId(creator_username);
         
     const int group_id = usr_service.createGroup(group_name, creator_user_id);
         
     nlohmann::json response;
+    response["type"] = "createGroup_response";
+
     if (group_id != 0) {
-        response["type"] = "createGroup_response";
-        response["message"] = "Group created successfuly.";
-        response["group_id"] = group_name;
+        response["message"] = "Group created successfully.";
+        response["group_id"] = group_id;
+        response["group"] = group_name;
         response["success"] = true;
     } else {
         response["message"] = "Invalid group name.";
@@ -178,8 +189,8 @@ void RequestHandler::handleAddToGroup(int client_fd, const nlohmann::json& reque
         return;
     }
 
-    auto it = logged_users.find(client_fd);
-    if (it == logged_users.end()) {
+    std::string requester_username = getLoggedUser(client_fd);
+    if (requester_username.empty()) {
         sendError(client_fd, "You must login first");
         return;
     }
@@ -187,7 +198,7 @@ void RequestHandler::handleAddToGroup(int client_fd, const nlohmann::json& reque
     int group_id = db_manager.getGroupId(request["group_name"]);
     std::string target_username = request["username"];
 
-    int requester_id = db_manager.getUserId(it->second);
+    int requester_id = db_manager.getUserId(requester_username);
     int target_user_id = db_manager.getUserId(target_username);
 
     nlohmann::json response;
@@ -240,16 +251,19 @@ void RequestHandler::handleClient(int client_fd) {
         if(!network_manager.receiveMessage(client_fd, json_string)) {
             std::cout << "Client with client fd: " << client_fd << " disconnected." << std::endl;
 
-            logged_users.erase(client_fd);
+            {
+                std::lock_guard<std::mutex> lock(users_mutex);
+                logged_users.erase(client_fd);
+            }
             break;
         }
 
         try {
             nlohmann::json request = nlohmann::json::parse(json_string);
             processRequest(client_fd, request);
-        } catch (nlohmann::json::parse_error &e) {
+        } catch (nlohmann::json::exception &e) {
             std::cerr << e.what() << std::endl;
-            sendError(client_fd, "Invalid JSON format");
+            sendError(client_fd, "Invalid request format");
         }
     }
 
@@ -277,7 +291,10 @@ void RequestHandler::handleLogin(int client_fd, const nlohmann::json& request) {
         response["message"] = "Login successful\n";
         response["username"] = username;
             
-        logged_users[client_fd] = username;
+        {
+            std::lock_guard<std::mutex> lock(users_mutex);
+            logged_users[client_fd] = username;
+        }
     } else {
         response["message"] = "Invalid username or password\n";
         response["username"] = username;
@@ -322,12 +339,11 @@ void RequestHandler::handleMessage(int client_fd, const nlohmann::json& request)
     std::string to_user = request["to"];
     std::string content = request["content"];
         
-    auto it = logged_users.find(client_fd);
-    if (it == logged_users.end()) {
+    std::string from_user = getLoggedUser(client_fd);
+    if (from_user.empty()) {
         sendError(client_fd, "You must login first");
         return;
     }
-    std::string from_user = it->second;
     nlohmann::json response;
 
     if(!db_manager.areContactFriends(db_manager.getUserId(to_user), db_manager.getUserId(from_user))) {
@@ -362,13 +378,11 @@ void RequestHandler::handleGetHistory(int client_fd, const nlohmann::json& reque
     std::string with_user = request["with_user"];
 
     // Check logged-in user
-    auto it = logged_users.find(client_fd);
-    if (it == logged_users.end()) {
+    std::string current_user = getLoggedUser(client_fd);
+    if (current_user.empty()) {
         sendError(client_fd, "You must login first");
         return;
     }
-
-    std::string current_user = it->second;
 
     // check if user exists
     int target_user_id = db_manager.getUserId(with_user);
@@ -408,12 +422,11 @@ void RequestHandler::handleAddContact(const int client_fd, const nlohmann::json&
 
     std::string username_to_addContact = request["username"];
         
-    auto it = logged_users.find(client_fd);
-    if (it == logged_users.end()) {
+    std::string from_user = getLoggedUser(client_fd);
+    if (from_user.empty()) {
         sendError(client_fd, "You must login first");
         return;
     }
-    std::string from_user = it->second;
 
     std::cout << "Username " << from_user << " is trying to add user " << username_to_addContact << " as contact." << std::endl;
     bool success = usr_service.addUsersAsContacts(from_user, username_to_addContact);
@@ -432,13 +445,13 @@ void RequestHandler::handleAddContact(const int client_fd, const nlohmann::json&
 }
 
 void RequestHandler::handleListFriendRequests(const int client_fd) {
-    auto it = logged_users.find(client_fd);
-    if(it == logged_users.end()) {
+    std::string username = getLoggedUser(client_fd);
+    if (username.empty()) {
         sendError(client_fd, "You must login first");
         return;
     }
 
-    const int userId = db_manager.getUserId(it->second);
+    const int userId = db_manager.getUserId(username);
     auto requests = db_manager.getPendingFriendRequests(userId);
 
     nlohmann::json res;
@@ -449,8 +462,8 @@ void RequestHandler::handleListFriendRequests(const int client_fd) {
 }
 
 void RequestHandler::handleAcceptFriendRequest(int client_fd, const nlohmann::json& req) {
-    auto it = logged_users.find(client_fd);
-    if(it == logged_users.end()) {
+    std::string username = getLoggedUser(client_fd);
+    if (username.empty()) {
         sendError(client_fd, "You must login first");
         return;
     }
@@ -460,7 +473,7 @@ void RequestHandler::handleAcceptFriendRequest(int client_fd, const nlohmann::js
         return;
     }
 
-    const int toUserId = db_manager.getUserId(it->second);
+    const int toUserId = db_manager.getUserId(username);
     const int fromUserId = db_manager.getUserId(req["username"]);
 
     if(fromUserId == 0) {

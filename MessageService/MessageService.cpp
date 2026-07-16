@@ -11,7 +11,7 @@ bool MessageService::sendMessage(const std::string& from_username, const std::st
     const int from_user_id = db_manager.getUserId(from_username);
     const int to_user_id   = db_manager.getUserId(to_username);
 
-    if (from_user_id == -1 || to_user_id == -1) {
+    if (from_user_id == 0 || to_user_id == 0) {
         std::cerr << "User not found." << std::endl;
         return false;
     }
@@ -34,7 +34,7 @@ std::vector<DatabaseManager::MessageRecord> MessageService::getChatHistory(const
     const int user1 = db_manager.getUserId(username1);
     const int user2 = db_manager.getUserId(username2);
 
-    if (user1 == -1 || user2 == -1) {
+    if (user1 == 0 || user2 == 0) {
         std::cerr << "User not found." << std::endl;
         return chat_history;
     }
@@ -49,7 +49,7 @@ std::vector<DatabaseManager::MessageRecord> MessageService::getGroupChatHistory(
     const int user1 = db_manager.getUserId(username1);
     const int user2 = db_manager.getUserId(username2);
 
-    if (user1 == -1 || user2 == -1) {
+    if (user1 == 0 || user2 == 0) {
         std::cerr << "User not found." << std::endl;
         return chat_history;
     }
@@ -62,21 +62,20 @@ std::vector<std::string> MessageService::getContacts(const std::string& username
     if (!db_manager.isConnected()) return contacts;
 
     const int user_id = db_manager.getUserId(username);
-    if (user_id == -1) return contacts;
+    if (user_id == 0) return contacts;
 
     return db_manager.getUserFriends(user_id);
 }
 
-bool MessageService::sendGroupMessage(const std::string& from_username, const std::string& to_group_name, const std::string& content) {
+bool MessageService::sendGroupMessage(const std::string& from_username, const int group_id, const std::string& content) {
     if (!db_manager.isConnected()) return false;
 
     const int from_user_id = db_manager.getUserId(from_username);
-    const int group_id = db_manager.getGroupId(to_group_name);
 
     const int message_id = db_manager.insertGroupMessage(group_id, from_user_id, content);
 
     if (message_id == -1) {
-        std::cerr << "Failed to insert private message." << std::endl;
+        std::cerr << "Failed to insert group message." << std::endl;
         return false;
     }
 

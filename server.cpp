@@ -4,62 +4,78 @@
 #include "DatabaseManager/DatabaseManager.hpp"
 #include "RequestHandler/RequestHandler.hpp"
 
+#include <sodium.h>
+#include <iostream>
 
-int main() {
-    try {
+int main()
+{
+    try
+    {
+        // libsodium must be initialized before any password hashing
+        if (sodium_init() < 0)
+        {
+            std::cerr << "Failed to initialize libsodium" << std::endl;
+            return 1;
+        }
+
         // Database connection
         std::string db_url = "mysqlx://chatapp:adi123@localhost:33060";
-        
+
         DatabaseManager dbManager(db_url, "baza_Adi");
-        
-        if (!dbManager.isConnected()) {
+
+        if (!dbManager.isConnected())
+        {
             std::cerr << "Failed to connect to database!" << std::endl;
             return 1;
         }
-        
+
         // Create server
         ServerNetworkManager server;
-        
-        if (server.makeSocket(AF_INET, SOCK_STREAM, 0) < 0) {
+
+        if (server.makeSocket(AF_INET, SOCK_STREAM, 0) < 0)
+        {
             std::cerr << "Failed to create socket" << std::endl;
             return 1;
         }
-        
-        if (server.bindToSocket("0.0.0.0", 8080) < 0) {
+
+        if (server.bindToSocket("0.0.0.0", 8080) < 0)
+        {
             std::cerr << "Failed to bind socket" << std::endl;
             return 1;
         }
-        
-        if (server.listenToClient(10) < 0) {
+
+        if (server.listenToClient(10) < 0)
+        {
             std::cerr << "Failed to start listening" << std::endl;
             return 1;
         }
-        
+
         // Create services
         UserService userService(dbManager);
         MessageService messageService(server, dbManager);
         RequestHandler handler(server, userService, messageService, dbManager);
-        
-        std::cout << "╔════════════════════════════════════════╗" << std::endl;
-        std::cout << "║   Chat Server Running on Port 8080     ║" << std::endl;
-        std::cout << "║   Press Ctrl+C to stop                 ║" << std::endl;
-        std::cout << "╚════════════════════════════════════════╝" << std::endl;
-        
+
+        std::cout << "Chat Server Running on Port 8080" << std::endl;
+
         // Accept clients
-        while (server.getRunning()) {
+        while (server.getRunning())
+        {
             struct sockaddr_in client_addr;
             int client_fd = server.acceptClient(client_addr);
-            
-            if (client_fd >= 0) {
-                server.createClientThread(client_fd, 
-                    [&handler](int fd) { handler.handleClient(fd); });
+
+            if (client_fd >= 0)
+            {
+                server.createClientThread(client_fd,
+                                          [&handler](int fd)
+                                          { handler.handleClient(fd); });
             }
         }
-        
-    } catch (const std::exception& e) {
+    }
+    catch (const std::exception &e)
+    {
         std::cerr << "Server error: " << e.what() << std::endl;
         return 1;
     }
-    
+
     return 0;
 }

@@ -20,10 +20,6 @@ void ResponseHandler::handle(const nlohmann::json& j) {
         std::cout << j.value("message", "") << std::endl;
     }
 
-    else if (type == "group_message_ack") {
-        std::cout << j.value("message", "") << std::endl;
-    }
-
     else if (type == "history_response") {
         std::cout << std::endl << "--- Chat history ---" << std::endl;
         for (const auto& m : j["messages"]) {
@@ -41,7 +37,7 @@ void ResponseHandler::handle(const nlohmann::json& j) {
         }
     }
 
-    else if (type == "group_history_response" || type == "add_to_group_response" || type == "group_message") {
+    else if (type == "add_to_group_response" || type == "group_message") {
         std::cout << j.value("message", "") << std::endl;
     }
 

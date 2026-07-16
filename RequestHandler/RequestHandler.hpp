@@ -2,6 +2,7 @@
 
 #include <map>
 #include <string>
+#include <mutex>
 #include <nlohmann/json_fwd.hpp>
 
 class ServerNetworkManager;
@@ -18,6 +19,9 @@ private:
     DatabaseManager& db_manager;
 
     std::map<int, std::string> logged_users;
+    std::mutex users_mutex;
+
+    std::string getLoggedUser(int client_fd);
 
 public:
     RequestHandler(ServerNetworkManager& network_manag, UserService& usr_srv, MessageService& msg_srv, DatabaseManager& db_man);

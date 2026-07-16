@@ -1,11 +1,27 @@
-CREATE DATABASE baza_Adi;
+CREATE DATABASE IF NOT EXISTS baza_Adi;
 
 USE baza_Adi;
+
+-- Tables are created in dependency order: the ones with no foreign keys
+-- first, then the tables that reference them, so this script runs
+-- top-to-bottom without "referenced table doesn't exist" errors.
 
 CREATE TABLE groups1 (
     id INT AUTO_INCREMENT PRIMARY KEY,
     name_group VARCHAR(100) NOT NULL UNIQUE,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE users (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    username VARCHAR(30) NOT NULL,
+    pw VARCHAR(255) NOT NULL
+);
+
+CREATE TABLE messages (
+    id_of_msg INTEGER PRIMARY KEY AUTO_INCREMENT,
+    message VARCHAR(4096),
+    timeofMessage TIMESTAMP DEFAULT (current_timestamp())
 );
 
 CREATE TABLE group_members (
@@ -48,12 +64,6 @@ CREATE TABLE group_messages (
         ON DELETE CASCADE
 );
 
-CREATE TABLE users (
-    id INT PRIMARY KEY AUTO_INCREMENT,
-    username VARCHAR(30) NOT NULL,
-    pw VARCHAR(30) NOT NULL
-);
-
 CREATE TABLE contacts (
     userId1 INT NOT NULL,
     userId2 INT NOT NULL,
@@ -78,23 +88,20 @@ CREATE TABLE groupChats (
     FOREIGN KEY (id_user) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE
 );
 
-CREATE TABLE messages (
-	id_of_msg INTEGER PRIMARY KEY AUTO_INCREMENT,
-    message VARCHAR(4096),
-    timeofMessage TIMESTAMP DEFAULT (current_timestamp())
-);
-
-CREATE TABLE group_messages (
-    group_id INT NOT NULL,
-    message_id INT NOT NULL,
-    sender_id INT NOT NULL,
-
-    PRIMARY KEY (group_id, message_id),
-
-    FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE,
-    FOREIGN KEY (message_id) REFERENCES messages(id_of_msg) ON DELETE CASCADE,
-    FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE
-);
+-- Duplicate of the group_messages table created above; this copy also
+-- references a non-existent "groups" table (the real one is "groups1"),
+-- so it is left commented out and kept only for reference.
+-- CREATE TABLE group_messages (
+--     group_id INT NOT NULL,
+--     message_id INT NOT NULL,
+--     sender_id INT NOT NULL,
+--
+--     PRIMARY KEY (group_id, message_id),
+--
+--     FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE,
+--     FOREIGN KEY (message_id) REFERENCES messages(id_of_msg) ON DELETE CASCADE,
+--     FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE
+-- );
 
 
 CREATE TABLE groupOfPeople (
@@ -112,53 +119,6 @@ CREATE TABLE privateMessages (
     FOREIGN KEY (id_To) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE,
     FOREIGN KEY (id_of_msg) REFERENCES messages(id_of_msg) ON DELETE CASCADE ON UPDATE CASCADE
 );
-
-
--- Insert sample users
-INSERT INTO users (username, pw) VALUES
-('Adi', 'pass123'),
-('Sara', 'sara_pw'),
-('Marko', 'marko_pw'),
-('Lejla', 'lejla_pw');
-
--- Insert sample contacts (friendship relations)
-INSERT INTO contacts (friendId1, friendId2) VALUES
-(1, 2), -- Adi & Sara
-(1, 3), -- Adi & Marko
-(2, 4); -- Sara & Lejla
-
--- Insert sample messages
-INSERT INTO messages (message) VALUES
-('Hello Sara!'),
-('Hey Adi, how are you?'),
-('Group meeting at 5 PM'),
-('Private chat test message');
-
-INSERT INTO messages (message) VALUES('woooow');
-
--- Insert sample private messages (linking users to messages)
-INSERT INTO privateMessages (id_From, id_of_msg, id_To) VALUES
-(1, 1, 2), -- Adi → Sara
-(2, 2, 1), -- Sara → Adi
-(3, 4, 4); -- Marko → Lejla
-
--- Insert sample group chats
-INSERT INTO groupChats (id_user) VALUES
-(1), -- Adi created group
-(2); -- Sara created group
-
--- Insert sample group of people (group metadata)
-INSERT INTO groupOfPeople (num_of_users, imeChata) VALUES
-(3, 'Study Group'),
-(2, 'Work Chat');
-
--- Insert sample group messages
-INSERT INTO groupMessages (id_group, id_From, id_To) VALUES
-(1, 1, 2), -- Adi → Sara in Study Group
-(1, 2, 3), -- Sara → Marko in Study Group
-(2, 2, 4); -- Sara → Lejla in Work Chat
-
-SELECT LAST_INSERT_ID();
 
 SELECT * FROM users;
 SELECT * FROM privateMessages;

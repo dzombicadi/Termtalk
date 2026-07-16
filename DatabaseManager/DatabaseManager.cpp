@@ -4,6 +4,7 @@
 #include <mysqlx/xdevapi.h>
 #include <vector>
 #include <string>
+#include <sodium.h>
 
 DatabaseManager::DatabaseManager(const std::string& database_url, const std::string& schema) : sess(nullptr), schema_name(schema) {
     try {
@@ -28,8 +29,19 @@ bool DatabaseManager::isConnected() const noexcept {
 bool DatabaseManager::insertUser(const std::string& username, const std::string& pass) {
     if (!isConnected()) return false;
 
+    // Argon2id hash; the salt and cost parameters are embedded in the result string
+    char hashed[crypto_pwhash_STRBYTES];
+    if (crypto_pwhash_str(hashed, pass.c_str(), pass.size(),
+                          crypto_pwhash_OPSLIMIT_INTERACTIVE,
+                          crypto_pwhash_MEMLIMIT_INTERACTIVE) != 0) {
+        std::cerr << "Password hashing failed (out of memory)" << '\n';
+        return false;
+    }
+
+    std::lock_guard<std::recursive_mutex> lock(db_mutex);
+
     try {
-        sess->sql("INSERT INTO " + schema_name + ".users (username, pw) VALUES (?, ?)").bind(username, pass).execute();
+        sess->sql("INSERT INTO " + schema_name + ".users (username, pw) VALUES (?, ?)").bind(username, std::string(hashed)).execute();
         return true;
     } catch (const mysqlx::Error& err) {
         std::cerr << "Insert user error: " << err << '\n';
@@ -39,6 +51,7 @@ bool DatabaseManager::insertUser(const std::string& username, const std::string&
 
 bool DatabaseManager::userExists(const std::string& username) const {
     if (!isConnected()) return false;
+    std::lock_guard<std::recursive_mutex> lock(db_mutex);
 
     try {
         auto res = sess->sql("SELECT COUNT(*) FROM " + schema_name + ".users WHERE username = ?").bind(username).execute();
@@ -52,10 +65,19 @@ bool DatabaseManager::userExists(const std::string& username) const {
 
 bool DatabaseManager::validateUser(const std::string& username, const std::string& pass) const {
     if (!isConnected()) return false;
+    std::lock_guard<std::recursive_mutex> lock(db_mutex);
 
     try {
-        auto res = sess->sql("SELECT id FROM " + schema_name + ".users WHERE username = ? AND pw = ?").bind(username, pass).execute();
-        return (res.count() != 0);
+        auto res = sess->sql("SELECT pw FROM " + schema_name + ".users WHERE username = ?").bind(username).execute();
+
+        if (res.count() == 0) {
+            return false;
+        }
+
+        mysqlx::Row row = res.fetchOne();
+        const std::string stored_hash = row[0].get<std::string>();
+
+        return crypto_pwhash_str_verify(stored_hash.c_str(), pass.c_str(), pass.size()) == 0;
     } catch (const mysqlx::Error& err) {
         std::cerr << "Validate user error: " << err << '\n';
         return false;
@@ -64,6 +86,7 @@ bool DatabaseManager::validateUser(const std::string& username, const std::strin
 
 bool DatabaseManager::areContactFriends(const int userId1, const int userId2) const {
     if (!isConnected()) return false;
+    std::lock_guard<std::recursive_mutex> lock(db_mutex);
 
     try {
         mysqlx::SqlResult result = sess->sql(
@@ -81,6 +104,7 @@ bool DatabaseManager::areContactFriends(const int userId1, const int userId2) co
 
 bool DatabaseManager::addContactFriends(const int userId1, const int userId2) {
     if (!isConnected()) return false;
+    std::lock_guard<std::recursive_mutex> lock(db_mutex);
 
         try {
             // are they friends already ?
@@ -102,6 +126,7 @@ bool DatabaseManager::addContactFriends(const int userId1, const int userId2) {
 std::vector<std::string> DatabaseManager::getUserFriends(int userId) {
     std::vector<std::string> contacts;
     if (!isConnected()) return contacts;
+    std::lock_guard<std::recursive_mutex> lock(db_mutex);
 
     try {
         mysqlx::SqlResult result = sess->sql("SELECT u.username FROM " + schema_name + ".users u " + "INNER JOIN " + schema_name + ".contacts c " + 
@@ -123,6 +148,7 @@ int DatabaseManager::insertPrivateMessage(int from_user_id, int to_user_id, cons
         std::cerr << "No database connection" << std::endl;
         return -1;
     }
+    std::lock_guard<std::recursive_mutex> lock(db_mutex);
 
     try {
         // insert into messages table
@@ -148,6 +174,7 @@ int DatabaseManager::insertPrivateMessage(int from_user_id, int to_user_id, cons
 
 int DatabaseManager::createGroup(const std::string& group_name, const int creator_user_id) {
     if (!isConnected()) return false;
+    std::lock_guard<std::recursive_mutex> lock(db_mutex);
 
     try {
         sess->sql("INSERT INTO " + schema_name + ".groups1 (name_group) VALUES (?)").bind(group_name).execute();
@@ -165,14 +192,21 @@ int DatabaseManager::createGroup(const std::string& group_name, const int creato
 
 bool DatabaseManager::isUserInGroup(int group_id, int user_id) {
     if (!isConnected()) return false;
+    std::lock_guard<std::recursive_mutex> lock(db_mutex);
 
-    auto res = sess->sql("SELECT 1 FROM " + schema_name + ".group_members WHERE group_id = ? AND user_id = ?").bind(group_id, user_id).execute();
+    try {
+        auto res = sess->sql("SELECT 1 FROM " + schema_name + ".group_members WHERE group_id = ? AND user_id = ?").bind(group_id, user_id).execute();
 
-    return res.count() > 0;
+        return res.count() > 0;
+    } catch (const mysqlx::Error& err) {
+        std::cerr << "isUserInGroup error: " << err << '\n';
+        return false;
+    }
 }
 
 bool DatabaseManager::addUserToGroup(int group_id, int user_id) {
     if (!isConnected()) return false;
+    std::lock_guard<std::recursive_mutex> lock(db_mutex);
 
     try {
         sess->sql("INSERT INTO " + schema_name + ".group_members (group_id, user_id) VALUES (?, ?)").bind(group_id, user_id).execute();
@@ -187,6 +221,7 @@ bool DatabaseManager::addUserToGroup(int group_id, int user_id) {
 
 int DatabaseManager::insertGroupMessage(int group_id, int sender_id, const std::string& content) {
     if (!isConnected()) return -1;
+    std::lock_guard<std::recursive_mutex> lock(db_mutex);
 
     try {
         sess->sql("INSERT INTO " + schema_name + ".messages (message) VALUES (?)").bind(content).execute();
@@ -206,6 +241,7 @@ int DatabaseManager::insertGroupMessage(int group_id, int sender_id, const std::
 DatabaseManager::MessageRecord DatabaseManager::getMessageById(const int id_of_msg) const {
     MessageRecord def;
     if (!isConnected()) return def;
+    std::lock_guard<std::recursive_mutex> lock(db_mutex);
 
     try {
         mysqlx::SqlResult result = sess->sql(
@@ -243,6 +279,7 @@ DatabaseManager::MessageRecord DatabaseManager::getMessageById(const int id_of_m
 std::vector<DatabaseManager::MessageRecord> DatabaseManager::getPrivateMessagesBetweenTwo(const int userId1, const int userId2) const {
     std::vector<MessageRecord> messages;
     if (!isConnected()) return messages;
+    std::lock_guard<std::recursive_mutex> lock(db_mutex);
 
     try {
         mysqlx::SqlResult result = sess->sql(
@@ -287,6 +324,7 @@ std::vector<DatabaseManager::MessageRecord> DatabaseManager::getPrivateMessagesB
 
 int DatabaseManager::getUserId(const std::string& username) const {
     if (!isConnected()) return 0;
+    std::lock_guard<std::recursive_mutex> lock(db_mutex);
 
     try {
         mysqlx::SqlResult result = sess->sql("SELECT id FROM " + schema_name + ".users WHERE username = ?").bind(username).execute();
@@ -306,6 +344,7 @@ int DatabaseManager::getUserId(const std::string& username) const {
 
 std::string DatabaseManager::getGroupNameById(const int group_id) const {
     if (!isConnected()) return "";
+    std::lock_guard<std::recursive_mutex> lock(db_mutex);
 
     try {
         mysqlx::SqlResult result = sess->sql("SELECT name_group FROM " + schema_name + ".groups1 WHERE id = ?").bind(group_id).execute();
@@ -325,6 +364,7 @@ std::string DatabaseManager::getGroupNameById(const int group_id) const {
 
 int DatabaseManager::getGroupId(const std::string& group_name) const {
     if (!isConnected()) return 0;
+    std::lock_guard<std::recursive_mutex> lock(db_mutex);
 
     try {
         mysqlx::SqlResult result = sess->sql("SELECT id FROM " + schema_name + ".groups1 WHERE name_group = ?").bind(group_name).execute();
@@ -345,6 +385,7 @@ int DatabaseManager::getGroupId(const std::string& group_name) const {
 std::vector<std::string> DatabaseManager::getAllUsers() const {
     std::vector<std::string> users;
     if (!isConnected()) return users;
+    std::lock_guard<std::recursive_mutex> lock(db_mutex);
 
     try {
         mysqlx::SqlResult result = sess->sql("SELECT username FROM " + schema_name + ".users ORDER BY username").execute();
@@ -363,6 +404,7 @@ std::vector<std::string> DatabaseManager::getAllUsers() const {
 std::vector<DatabaseManager::MessageRecord> DatabaseManager::getGroupMessages(const int group_id) const {
     std::vector<MessageRecord> messages;
     if (!isConnected()) return messages;
+    std::lock_guard<std::recursive_mutex> lock(db_mutex);
 
     try {
         mysqlx::SqlResult res = sess->sql("SELECT "
@@ -404,6 +446,7 @@ std::vector<DatabaseManager::MessageRecord> DatabaseManager::getGroupMessages(co
 std::vector<std::string> DatabaseManager::getPendingFriendRequests(const int userId) const {
     std::vector<std::string> requests;
     if (!isConnected()) return requests;
+    std::lock_guard<std::recursive_mutex> lock(db_mutex);
 
     try {
         mysqlx::SqlResult res = sess->sql("SELECT u.username "
@@ -424,6 +467,7 @@ std::vector<std::string> DatabaseManager::getPendingFriendRequests(const int use
 
 bool DatabaseManager::acceptFriendRequests(const int fromUserId, const int toUserId) {
     if (!isConnected()) return false;
+    std::lock_guard<std::recursive_mutex> lock(db_mutex);
 
     try {
         mysqlx::SqlResult res = sess->sql(
