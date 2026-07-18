@@ -55,8 +55,9 @@ correctly.
 
 ### Background
 
-This application was built during a **student internship organized by my
-college**, working **one 8-hour workday per week** alongside my studies. The
+This application was built during a **Software Engineer internship at HTEC
+Group**, organized through my college, working **one 8-hour workday per week**
+alongside my studies. The
 goals of the internship went beyond the code itself:
 
 - practice **object-oriented design** in C++ on a real, multi-module codebase
