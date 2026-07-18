@@ -11,20 +11,20 @@ RequestHandler::RequestHandler(ServerNetworkManager& network_manag, UserService&
     : network_manager(network_manag), usr_service(usr_srv), msg_service(msg_srv), db_manager(db_man) {}
 
 // Returns the username for this connection, or "" if not logged in (thread-safe)
-std::string RequestHandler::getLoggedUser(int client_fd) {
+std::string RequestHandler::getLoggedUser(socket_t client_fd) {
     std::lock_guard<std::mutex> lock(users_mutex);
     auto it = logged_users.find(client_fd);
     return it == logged_users.end() ? std::string{} : it->second;
 }
 
 // https://json.nlohmann.me/api/basic_json/dump/
-void RequestHandler::sendResponse(int client_fd, const nlohmann::json& response) {
+void RequestHandler::sendResponse(socket_t client_fd, const nlohmann::json& response) {
     std::string json_string = response.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
     network_manager.sendMessage(client_fd, json_string);
 }
 
 
-void RequestHandler::sendError(int client_fd, const std::string& error_message) {
+void RequestHandler::sendError(socket_t client_fd, const std::string& error_message) {
     nlohmann::json error;
     error["type"] = "error";
     error["message"] = error_message;
@@ -32,7 +32,7 @@ void RequestHandler::sendError(int client_fd, const std::string& error_message) 
 }
 
 
-void RequestHandler::processRequest(int client_fd, const nlohmann::json& req) {
+void RequestHandler::processRequest(socket_t client_fd, const nlohmann::json& req) {
     if (!req.contains("type")) {
         sendError(client_fd, "Missing 'type' field");
         return;
@@ -67,7 +67,7 @@ void RequestHandler::processRequest(int client_fd, const nlohmann::json& req) {
     }
 }
 
-void RequestHandler::handleGroupMessage(int client_fd, const nlohmann::json& request) {
+void RequestHandler::handleGroupMessage(socket_t client_fd, const nlohmann::json& request) {
     if (!request.contains("type") || !request.contains("group_id") || !request.contains("content")) {
         sendError(client_fd, "Missing group id or type or content");
         return;
@@ -104,7 +104,7 @@ void RequestHandler::handleGroupMessage(int client_fd, const nlohmann::json& req
     sendResponse(client_fd, response);
 }
 
-void RequestHandler::handleOpenGroupChat(int client_fd, const nlohmann::json& request) {
+void RequestHandler::handleOpenGroupChat(socket_t client_fd, const nlohmann::json& request) {
     if (!request.contains("group")) {
         sendError(client_fd, "Missing group name");
         return;
@@ -147,7 +147,7 @@ void RequestHandler::handleOpenGroupChat(int client_fd, const nlohmann::json& re
     sendResponse(client_fd, res);
 }
 
-void RequestHandler::handleCreateGroup(int client_fd, const nlohmann::json& request) {
+void RequestHandler::handleCreateGroup(socket_t client_fd, const nlohmann::json& request) {
     if (!request.contains("type") || !request.contains("group")) {
         sendError(client_fd, "Missing type or group name!");
         return;
@@ -183,7 +183,7 @@ void RequestHandler::handleCreateGroup(int client_fd, const nlohmann::json& requ
     sendResponse(client_fd, response);
 }
 
-void RequestHandler::handleAddToGroup(int client_fd, const nlohmann::json& request) {
+void RequestHandler::handleAddToGroup(socket_t client_fd, const nlohmann::json& request) {
     if (!request.contains("group_name") || !request.contains("username") || !request.contains("type")) {
         sendError(client_fd, "Missing some parameter in adding user to the group.");
         return;
@@ -242,7 +242,7 @@ void RequestHandler::handleAddToGroup(int client_fd, const nlohmann::json& reque
 }
 
 
-void RequestHandler::handleClient(int client_fd) {
+void RequestHandler::handleClient(socket_t client_fd) {
     std::cout << "Starting handler for a client with client fd: " << client_fd << std::endl;
 
     while(network_manager.getRunning()) {
@@ -270,7 +270,7 @@ void RequestHandler::handleClient(int client_fd) {
     network_manager.closeConnection(client_fd);   
 }
 
-void RequestHandler::handleLogin(int client_fd, const nlohmann::json& request) {
+void RequestHandler::handleLogin(socket_t client_fd, const nlohmann::json& request) {
     if (!request.contains("username") || !request.contains("password")) {
         sendError(client_fd, "Missing username or password");
         return;
@@ -303,7 +303,7 @@ void RequestHandler::handleLogin(int client_fd, const nlohmann::json& request) {
     sendResponse(client_fd, response);
 }
 
-void RequestHandler::handleRegister(int client_fd, const nlohmann::json& request) {
+void RequestHandler::handleRegister(socket_t client_fd, const nlohmann::json& request) {
     if (!request.contains("username") || !request.contains("password")) {
         sendError(client_fd, "Missing username or password");
         return;
@@ -330,7 +330,7 @@ void RequestHandler::handleRegister(int client_fd, const nlohmann::json& request
     sendResponse(client_fd, response);
 }
 
-void RequestHandler::handleMessage(int client_fd, const nlohmann::json& request) {
+void RequestHandler::handleMessage(socket_t client_fd, const nlohmann::json& request) {
     if (!request.contains("to") || !request.contains("content")) {
         sendError(client_fd, "Missing 'to' or 'content' field");
         return;
@@ -369,7 +369,7 @@ void RequestHandler::handleMessage(int client_fd, const nlohmann::json& request)
 }
 
 
-void RequestHandler::handleGetHistory(int client_fd, const nlohmann::json& request) {
+void RequestHandler::handleGetHistory(socket_t client_fd, const nlohmann::json& request) {
     if (!request.contains("with_user")) {
         sendError(client_fd, "Missing 'with_user' field");
         return;
@@ -414,7 +414,7 @@ void RequestHandler::handleGetHistory(int client_fd, const nlohmann::json& reque
 }
 
 
-void RequestHandler::handleAddContact(const int client_fd, const nlohmann::json& request) {
+void RequestHandler::handleAddContact(const socket_t client_fd, const nlohmann::json& request) {
     if (!request.contains("username")) {
         sendError(client_fd, "Missing username field to add as contact");
         return;
@@ -444,7 +444,7 @@ void RequestHandler::handleAddContact(const int client_fd, const nlohmann::json&
     sendResponse(client_fd, response);
 }
 
-void RequestHandler::handleListFriendRequests(const int client_fd) {
+void RequestHandler::handleListFriendRequests(const socket_t client_fd) {
     std::string username = getLoggedUser(client_fd);
     if (username.empty()) {
         sendError(client_fd, "You must login first");
@@ -461,7 +461,7 @@ void RequestHandler::handleListFriendRequests(const int client_fd) {
     sendResponse(client_fd, res);
 }
 
-void RequestHandler::handleAcceptFriendRequest(int client_fd, const nlohmann::json& req) {
+void RequestHandler::handleAcceptFriendRequest(socket_t client_fd, const nlohmann::json& req) {
     std::string username = getLoggedUser(client_fd);
     if (username.empty()) {
         sendError(client_fd, "You must login first");

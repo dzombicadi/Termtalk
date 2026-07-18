@@ -34,6 +34,7 @@ inline int sock_send(socket_t s, const void* buf, size_t len, int flags) {
 inline int sock_recv(socket_t s, void* buf, size_t len, int flags) {
     return ::recv(s, static_cast<char*>(buf), static_cast<int>(len), flags);
 }
+
 #else
 
 #include <sys/types.h>

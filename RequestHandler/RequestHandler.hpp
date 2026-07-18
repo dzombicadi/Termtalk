@@ -4,6 +4,7 @@
 #include <string>
 #include <mutex>
 #include <nlohmann/json_fwd.hpp>
+#include "Network.hpp"   // socket_t
 
 class ServerNetworkManager;
 class UserService;
@@ -18,30 +19,30 @@ private:
     MessageService& msg_service;
     DatabaseManager& db_manager;
 
-    std::map<int, std::string> logged_users;
+    std::map<socket_t, std::string> logged_users;
     std::mutex users_mutex;
 
-    std::string getLoggedUser(int client_fd);
+    std::string getLoggedUser(socket_t client_fd);
 
 public:
     RequestHandler(ServerNetworkManager& network_manag, UserService& usr_srv, MessageService& msg_srv, DatabaseManager& db_man);
 
-    void sendResponse(int client_fd, const nlohmann::json& response);
-    void sendError(int client_fd, const std::string& err_message);
-    void handleClient(int client_fd);
-    void handleLogin(int client_fd, const nlohmann::json& request);
-    void handleRegister(int client_fd, const nlohmann::json& request);
-    void handleMessage(int client_fd, const nlohmann::json& request);
-    void handleGetHistory(int client_fd, const nlohmann::json& request);
-    void processRequest(int client_fd, const nlohmann::json& req);
+    void sendResponse(socket_t client_fd, const nlohmann::json& response);
+    void sendError(socket_t client_fd, const std::string& err_message);
+    void handleClient(socket_t client_fd);
+    void handleLogin(socket_t client_fd, const nlohmann::json& request);
+    void handleRegister(socket_t client_fd, const nlohmann::json& request);
+    void handleMessage(socket_t client_fd, const nlohmann::json& request);
+    void handleGetHistory(socket_t client_fd, const nlohmann::json& request);
+    void processRequest(socket_t client_fd, const nlohmann::json& req);
 
-    void handleOpenGroupChat(int client_fd, const nlohmann::json& req);
-    void handleCreateGroup(int client_fd, const nlohmann::json& request);
-    void handleAddToGroup(int client_fd, const nlohmann::json& request);
-    void handleGroupMessage(int client_fd, const nlohmann::json& request);
+    void handleOpenGroupChat(socket_t client_fd, const nlohmann::json& req);
+    void handleCreateGroup(socket_t client_fd, const nlohmann::json& request);
+    void handleAddToGroup(socket_t client_fd, const nlohmann::json& request);
+    void handleGroupMessage(socket_t client_fd, const nlohmann::json& request);
 
 
-    void handleAddContact(int client_fd, const nlohmann::json& request);
-    void handleListFriendRequests(const int client_fd);
-    void handleAcceptFriendRequest(const int client_fd, const nlohmann::json& req);
+    void handleAddContact(socket_t client_fd, const nlohmann::json& request);
+    void handleListFriendRequests(const socket_t client_fd);
+    void handleAcceptFriendRequest(const socket_t client_fd, const nlohmann::json& req);
 };

@@ -9,8 +9,6 @@
 
 UIManager::UIManager(ClientNetworkManager& net, CommandHandler& cmd, ResponseHandler& resp) : network(net), command(cmd), response(resp) {}
 
-bool first_run = true;
-
 
 void UIManager::start() {
     while (true) {
@@ -79,10 +77,7 @@ void UIManager::registerUser() {
 
 void UIManager::postLoginMenu() {
     while (logged_in) {
-        if(first_run) {
-            std::cout << std::endl << "--- Logged in as " << current_user << " ---" << std::endl;
-            first_run = false;
-        }
+        std::cout << std::endl << "--- Logged in as " << current_user << " ---" << std::endl;
         std::cout << "1. Open chat" << std::endl;
         std::cout << "2. Open group chat" << std::endl;
         std::cout << "3. Create group" << std::endl;

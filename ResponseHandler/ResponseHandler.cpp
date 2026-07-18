@@ -63,6 +63,10 @@ void ResponseHandler::handle(const nlohmann::json& j) {
         std::cout << j.value("message", "") << std::endl;
     }
 
+    else if (type == "error") {
+        std::cout << j.value("message", "") << std::endl;
+    }
+
     else {
         std::cout << "[Unknown response]" << std::endl << j.dump(4) << std::endl;
     }

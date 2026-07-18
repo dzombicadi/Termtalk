@@ -120,6 +120,50 @@ CREATE TABLE privateMessages (
     FOREIGN KEY (id_of_msg) REFERENCES messages(id_of_msg) ON DELETE CASCADE ON UPDATE CASCADE
 );
 
+
+-- ============================================================================
+-- Sample data (so the tables are not empty on a fresh setup)
+-- ============================================================================
+
+-- Users. NOTE: the app hashes passwords with Argon2id at registration, so these
+-- placeholder values cannot be used to log in - register a fresh user to sign
+-- in. These rows exist so contacts/messages/groups can reference real users.
+INSERT INTO users (username, pw) VALUES
+('Adi',   '$argon2id$v=19$m=65536,t=2,p=1$VFzhEn2DL/2u3pzKrvK5pQ$mia9o/OTkrjWflPjliOb6tx4zNWtl+lvhcUo8dxmzSM'),
+('Sara',  '$argon2id$v=19$m=65536,t=2,p=1$0zHrp8EGLbxW5Jvl3lhx1Q$9YYGlfAS7rh1crATyUArFuldQP5KZBlzHrlUNypCcnU'),
+('Marko', '$argon2id$v=19$m=65536,t=2,p=1$s2QJ+l+2W5y8TKngrqwDdw$abYRKGNVmtWHULY68UoNcfgX2RzOfJ/ArBPWLBLEXfo'),
+('Lejla', '$argon2id$v=19$m=65536,t=2,p=1$ZyW44fdef0vPocPUHP50mQ$aYzTo68hReTUGScnFsRvJ1ekv7T7gJi43pWE5EeXaD0');
+
+-- Contacts / friendships (areTheyFriends = TRUE means the request was accepted)
+INSERT INTO contacts (userId1, userId2, areTheyFriends) VALUES
+(1, 2, TRUE),    -- Adi & Sara are friends
+(1, 3, TRUE),    -- Adi & Marko are friends
+(2, 4, FALSE);   -- Sara sent Lejla a friend request (still pending)
+
+-- Message bodies (ids auto-increment to 1, 2, 3 on a fresh database)
+INSERT INTO messages (message) VALUES
+('Hello Sara!'),
+('Hey Adi, how are you?'),
+('Study session at 5 PM?');
+
+-- Private messages link a message to a sender/receiver (messages 1 and 2)
+INSERT INTO privateMessages (id_From, id_of_msg, id_To) VALUES
+(1, 1, 2),   -- Adi  -> Sara
+(2, 2, 1);   -- Sara -> Adi
+
+-- A group with three members
+INSERT INTO groups1 (name_group) VALUES ('Study Group');   -- group id 1
+
+INSERT INTO group_members (group_id, user_id) VALUES
+(1, 1),   -- Adi
+(1, 2),   -- Sara
+(1, 3);   -- Marko
+
+-- A group message (message 3, posted by Adi to Study Group)
+INSERT INTO group_messages (group_id, message_id, sender_id) VALUES
+(1, 3, 1);
+
+
 SELECT * FROM users;
 SELECT * FROM privateMessages;
 

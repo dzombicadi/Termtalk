@@ -61,12 +61,12 @@ int main()
         while (server.getRunning())
         {
             struct sockaddr_in client_addr;
-            int client_fd = server.acceptClient(client_addr);
+            socket_t client_fd = server.acceptClient(client_addr);
 
-            if (client_fd >= 0)
+            if (socket_valid(client_fd))
             {
                 server.createClientThread(client_fd,
-                                          [&handler](int fd)
+                                          [&handler](socket_t fd)
                                           { handler.handleClient(fd); });
             }
         }
